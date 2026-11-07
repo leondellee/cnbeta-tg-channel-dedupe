@@ -10,7 +10,6 @@ config.json 含 token，已被 .gitignore 排除，不会推上去。
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import shutil
@@ -19,24 +18,44 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROXY = "http://127.0.0.1:7890"
+PROXY = os.environ.get("GIT_PROXY", "http://127.0.0.1:7890")
 
 
 def find_git() -> str:
-    """优先用 PATH 里的 git，其次扫常见安装位置（不把本机用户名写进代码）。"""
+    """Resolve git portably: GIT_EXE, PATH, Workbuddy PortableGit, standard paths."""
+    env = os.environ.get("GIT_EXE")
+    if env and Path(env).is_file():
+        return env
+
     found = shutil.which("git")
     if found:
         return found
-    candidates = [
-        "C:/Program Files/Git/cmd/git.exe",
-        "C:/Program Files (x86)/Git/cmd/git.exe",
-        str(Path.home() / ".workbuddy/binaries/PortableGit/versions/*/cmd/git.exe"),
-    ]
-    for pat in candidates:
-        hits = [p for p in glob.glob(pat) if "versions\\." not in p]
-        if hits:
-            return sorted(hits)[-1]
-    sys.exit("找不到 git，请先安装 Git 或把它加入 PATH")
+
+    portable = (
+        Path.home() / ".workbuddy" / "binaries" / "PortableGit" / "versions"
+    )
+    if portable.is_dir():
+        versions = sorted(
+            (p for p in portable.iterdir() if p.is_dir()),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        for version in versions:
+            for rel in (Path("cmd") / "git.exe",
+                        Path("mingw64") / "bin" / "git.exe"):
+                candidate = version / rel
+                if candidate.is_file():
+                    return str(candidate)
+
+    for candidate in (
+        Path("C:/Program Files/Git/cmd/git.exe"),
+        Path("C:/Program Files (x86)/Git/cmd/git.exe"),
+        Path.home() / "AppData" / "Local" / "Programs" / "Git" / "cmd" / "git.exe",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+
+    sys.exit("找不到 git：请设置 GIT_EXE、安装 Git，或把它加入 PATH")
 
 
 GIT = find_git()
@@ -105,8 +124,8 @@ def main() -> None:
     print("\n" + "=" * 62)
     print("最后一步：GitHub 仓库 → Settings → Secrets and variables → Actions")
     print("=" * 62)
-    print(f"  TG_BOT_TOKEN = {cfg['bot_token']}")
-    print(f"  TG_CHAT_ID   = {cfg['chat_id']}")
+    print("  TG_BOT_TOKEN = <见 config.json 的 bot_token>")
+    print("  TG_CHAT_ID   = <见 config.json 的 chat_id>")
     print("\n填完到 Actions 标签页 → cnbeta-dedupe → Run workflow 手动跑一次。")
     print("首次运行只建立基线（不补发历史），之后每 5 分钟自动汇总。")
 
