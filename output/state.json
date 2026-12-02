@@ -2,14 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/soft/1587936.htm": [
-   1795631130,
-   "79614105d3"
-  ],
-  "u:cnbeta.com.tw/articles/soft/1587938.htm": [
-   1795631141,
-   "3729180877"
-  ],
   "u:cnbeta.com.tw/articles/soft/1587940.htm": [
    1795631433,
    "16b68b9e70"
@@ -2133,7 +2125,15 @@
   "u:cnbeta.com.tw/articles/soft/1589008.htm": [
    1796235654,
    "8005e5a4ae"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1589010.htm": [
+   1796235937,
+   "9b6080610a"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1589012.htm": [
+   1796235948,
+   "bb6c6c15df"
   ]
  },
- "updated": "2026-12-02T18:20:57+00:00"
+ "updated": "2026-12-02T18:25:52+00:00"
 }
