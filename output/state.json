@@ -2,10 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/soft/1588236.htm": [
-   1795787730,
-   "28dcd9e9f0"
-  ],
   "u:cnbeta.com.tw/articles/soft/1588238.htm": [
    1795796144,
    "2fed1fef5d"
@@ -2221,7 +2217,11 @@
   "u:cnbeta.com.tw/articles/soft/1589350.htm": [
    1796392245,
    "645f295335"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1589352.htm": [
+   1796392534,
+   "ff8936c2eb"
   ]
  },
- "updated": "2026-12-04T13:50:48+00:00"
+ "updated": "2026-12-04T13:55:37+00:00"
 }
