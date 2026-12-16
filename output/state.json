@@ -2,22 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/soft/1590094.htm": [
-   1796832932,
-   "846af61419"
-  ],
-  "u:cnbeta.com.tw/articles/soft/1590096.htm": [
-   1796833238,
-   "db97142d0d"
-  ],
-  "u:cnbeta.com.tw/articles/soft/1590098.htm": [
-   1796833249,
-   "741ee87e5f"
-  ],
-  "u:cnbeta.com.tw/articles/soft/1590100.htm": [
-   1796833260,
-   "7d1cc01775"
-  ],
   "u:cnbeta.com.tw/articles/soft/1590102.htm": [
    1796833531,
    "414316db9c"
@@ -1993,7 +1977,23 @@
   "u:cnbeta.com.tw/articles/soft/1591090.htm": [
    1797434453,
    "932b295d3c"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1591092.htm": [
+   1797438038,
+   "c7e1a1ef03"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1591094.htm": [
+   1797438049,
+   "7bf0855856"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1591096.htm": [
+   1797438060,
+   "e4cf02827e"
+  ],
+  "u:cnbeta.com.tw/articles/soft/1591098.htm": [
+   1797438071,
+   "77922b0e10"
   ]
  },
- "updated": "2026-12-16T16:15:30+00:00"
+ "updated": "2026-12-16T16:21:14+00:00"
 }
