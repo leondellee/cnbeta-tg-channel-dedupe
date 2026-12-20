@@ -87,8 +87,8 @@ def _opener(proxy: str | None):
 
 def _api_call(token: str, method: str, payload: dict,
               proxy: str | None) -> tuple[bool, str, dict]:
-    """返回 (ok, 错误描述, result)。result 里能拿到 message_id / web_page，
-    用来判断这条消息到底有没有挂上链接预览。"""
+    """返回 (ok, 错误描述, result)。result 里可能有 message_id / web_page；
+    web_page 只用于日志诊断——Telegram 的预览可能是异步补的，不能据此删消息。"""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         API.format(token=token, method=method), data=data,
@@ -134,10 +134,10 @@ def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
     （大图 + 标题 + 描述），效果与原频道一致。这条路径不需要下载/上传图片，
     比原来的 sendPhoto 更快，也不受图床变化影响。
 
-    实测补充（2026-11-04）：连带几条带链接的消息时，Telegram 抓预览会被节流，
-    个别消息返回的 result 里没有 web_page（表现为卡片光秃秃的，只有标题）。
-    因此发送后检查 web_page，缺了就删掉、隔 6 秒重发一次。
-    遇 429 仍按 retry_after 退避。
+    注意（2026-12-20 修正）：sendMessage 的 result 没带 web_page 是常态（预览可能
+    异步补上；11 月历史日志里首次发送也几乎都没带）。不要再据此删消息重发——删除会
+    打断预览生成，之前固定等 6 秒重发，只有部分 URL 来得及补好预览。
+    现在保留第一次消息，缺 web_page 只记日志；遇 429 仍按 retry_after 退避。
     """
     text = build_card(post, channels)
     if len(text) > MAX_TEXT:
@@ -159,15 +159,10 @@ def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
     for attempt in range(2):
         ok, err, res = _api_call(token, "sendMessage", payload, proxy)
         if ok:
-            # 挂没挂上预览，Telegram 会在 result.web_page 里告诉我们。
-            # 短时间连发多条带链接的消息时，它抓取预览会被节流，偶尔不挂；
-            # 这时删掉重发一次（隔几秒错开），比留一张光秃秃的卡片好。
-            if url and not res.get("web_page") and attempt == 0 and res.get("message_id"):
-                print(f"    未挂上预览，删除后重发：{post.title[:30]}")
-                _api_call(token, "deleteMessage",
-                          {"chat_id": chat_id, "message_id": res["message_id"]}, proxy)
-                time.sleep(6)
-                continue
+            # 首次发送经常不带 web_page（Telegram 预览异步/限流）；
+            # 保留消息等 Telegram 自己补，千万不要删掉重发。
+            if url and not res.get("web_page"):
+                print(f"    本次 sendMessage 未带 web_page，保留消息（预览可能稍后补上）：{post.title[:30]}")
             return True
         last_err = err
         print(f"    sendMessage 失败：{err}")

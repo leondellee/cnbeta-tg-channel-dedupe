@@ -192,6 +192,9 @@ python tools/deploy.py https://github.com/<用户名>/cnbeta-dedupe.git
 # 回归测试（解析 / RSS / 归一化 / 归组 / 跨轮去重，39 项）
 python tests/test_dedupe.py
 
+# notifier 回归（web_page 缺失不删消息，11 项，离线）
+python tests/test_notifier.py
+
 # 主流程回归（冷启动 / 切换数据源基线 / 批次 / 上限 / 全失败报错，16 项，离线跑）
 # 注意：fixtures 超过 36h 时默认会触发过期保护，需用 RUNBOOK 的冻结时钟方式
 python tests/test_flow.py
@@ -250,6 +253,7 @@ cnbeta-dedupe/
 │   └── deploy.py     一键推 GitHub
 ├── tests/
 │   ├── test_dedupe.py      39 项回归（解析/RSS/去重）
+│   ├── test_notifier.py    11 项回归（send_card 预览/重试）
 │   ├── test_flow.py        16 项回归（主流程，离线；时间敏感）
 │   └── fixtures/           RSS 样本 + 5 个历史频道页快照
 ├── .github/workflows/aggregate.yml
@@ -282,10 +286,13 @@ cnbeta-dedupe/
 先用 `python tools/diagnose_preview.py` 逐篇查：状态码、是否重定向、
 `og:title` / `og:description` / `og:image` 是否齐全（用 `TelegramBot (like TwitterBot)` UA）。
 
-实测 7 篇全部齐全、全部 200，所以通常不是页面问题，而是 **Telegram 抓取预览被节流**：
-短时间连发多条带链接的消息时，它不会逐条去抓，个别消息返回的 `result` 里没有 `web_page`。
-现在的处理是：发完检查 `web_page`，缺了就 `deleteMessage` 删掉、隔 6 秒重发一次。
-若某篇原文页本身缺 `og:image`（cnbeta 偶尔会有），重发也无济于事——原频道同样如此。
+实测 7 篇全部齐全、全部 200，所以通常不是页面问题，而是 **Telegram 抓取预览异步/被节流**：
+2026-12-20 的日志里，几乎每次第一次 `sendMessage` 返回的 `result` 都没有 `web_page`；短时间连发多条链接时，Telegram 不会逐条抓。
+
+**旧逻辑的坑（2026-12-20 已修）**：以前缺 `web_page` 就立刻 `deleteMessage`、等 6 秒重发，但重发后不再检查。
+结果 16:35 的 3 条里只有第 1 条“刘思慕”成功补到预览（有即时预览），后两条没有；18:25 空档 1h45 后 2 条又都成功。
+现在**不再因为 `web_page` 缺失删消息/重发**：保留第一次消息，让 Telegram 自己异步补预览，只写一行日志。
+遇到 429 仍按 `retry_after` 退避。若原文页本身缺 `og:image`（cnbeta 偶尔会有），则是另一回事。
 
 > 注：2026-12-20 起 cnbeta 的 `/articles/soft/xxx.htm` 直接返回 404（不再 301 到正确栏目），
 > 所以必须使用 RSS 的 `<link>`；去重仍按文章数字 ID 兜底，历史 state 里的旧 `/soft/` 键不会导致重发。
