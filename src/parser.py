@@ -30,6 +30,9 @@ from __future__ import annotations
 import html as html_mod
 import re
 from dataclasses import dataclass, field
+from datetime import timezone
+from email.utils import parsedate_to_datetime
+import xml.etree.ElementTree as ET
 
 
 @dataclass
@@ -47,6 +50,9 @@ class Post:
 
     @property
     def link(self) -> str:
+        # RSS 条目没有 Telegram 帖，回退来源直接用原文地址。
+        if self.channel == "rss" and self.article_url:
+            return self.article_url
         return f"https://t.me/{self.post_id}"
 
 
@@ -146,6 +152,64 @@ def parse(html_text: str) -> list[Post]:
             post_id=post_id, channel=channel, msg_id=msg_id, date=date,
             title=title, summary=summary, article_url=article_url,
             image_url=image_url, site=site, tags=tags,
+        ))
+    return posts
+
+
+def _rss_date(value: str) -> str:
+    """RFC 822（RSS pubDate）→ UTC ISO8601。"""
+    try:
+        dt = parsedate_to_datetime(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except Exception:
+        return ""
+
+
+def parse_rss(xml_text: str) -> list[Post]:
+    """解析 cnBeta 官网 RSS（https://rss.cnbeta.com.tw/）。
+
+    RSS 的 <link> 是官网正确栏目地址（tech / game / science / movie），
+    不再依赖上游 Telegram 频道的 /soft/ 错误链接；<description> 提供摘要，
+    配图与标题由 Telegram 抓原文页的 og:image / og:description 生成。
+    """
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+
+    posts: list[Post] = []
+    seen_ids: set[str] = set()
+    for item in root.findall("./channel/item"):
+        title = _clean_title(item.findtext("title") or "")
+        link = html_mod.unescape((item.findtext("link") or "").strip())
+        if not title or not link:
+            continue
+        m = re.search(r"/(\d{4,})\.htm", link)
+        aid = m.group(1) if m else ""
+        if aid and aid in seen_ids:
+            continue
+        if aid:
+            seen_ids.add(aid)
+
+        desc = item.findtext("description") or ""
+        summary = _clean(desc)
+        # RSS 的“阅读全文”链接是固定尾巴；正文卡片不重复写摘要/标签。
+        summary = re.sub(r"\s*阅读全文\s*$", "", summary).strip()
+        img_m = re.search(r'<img[^>]+src=["\']([^"\']+)', desc, re.I)
+
+        posts.append(Post(
+            post_id=f"rss/{aid or len(posts) + 1}",
+            channel="rss",
+            msg_id=int(aid) if aid else 0,
+            date=_rss_date(item.findtext("pubDate") or ""),
+            title=title,
+            summary=summary,
+            article_url=link,
+            image_url=html_mod.unescape(img_m.group(1)) if img_m else "",
+            site="cnBeta.COM",
+            tags=[],
         ))
     return posts
 

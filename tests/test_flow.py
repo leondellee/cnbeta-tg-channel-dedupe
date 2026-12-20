@@ -99,10 +99,20 @@ def main() -> None:
     check("基线 85 篇", len(state["seen"]) == 85, str(len(state["seen"])))
     check("发了一条启动提示", len(msgs) == 1 and "已启动" in msgs[0])
 
+    print("\n[1b] 无 source 的旧 state 首次切 RSS：只建基线")
+    old_state = {"version": 2, "initialized": True,
+                 "seen": dict(list(state["seen"].items())[:75])}
+    res_sw, cards_sw, msgs_sw = run_with(old_state, base_cfg())
+    check("切换数据源首轮不推送", res_sw["mode"] == "seed" and not cards_sw,
+          str(res_sw))
+    check("state 写入 source=rss", old_state.get("source") == "rss",
+          str(old_state.get("source")))
+    check("切换提示仍发送", len(msgs_sw) == 1 and "已启动" in msgs_sw[0])
+
     print("\n[2] 增量：单轮上限与抬头")
     groups = sorted(GROUPS, key=lambda g: g.first_ts)
     # 抹掉最新 10 篇的记账，制造 10 条新文章
-    state2 = {"version": 2, "initialized": True,
+    state2 = {"version": 2, "initialized": True, "source": "rss",
               "seen": dict(list(state["seen"].items())[:75])}
     for g in groups[-10:]:
         state2["seen"].pop(g.key, None)
@@ -123,27 +133,22 @@ def main() -> None:
           str(len({c[0] for c in cards + cards2})))
 
     print("\n[4] 不足 6 条不加抬头")
-    state4 = {"version": 2, "initialized": True,
+    state4 = {"version": 2, "initialized": True, "source": "rss",
               "seen": {k: v for k, v in state3["seen"].items()}}
     for g in groups[-1:]:
         state4["seen"].pop(g.key, None)
     res3, cards3, msgs3 = run_with(state4, base_cfg())
     check("3 条以下无抬头", res3["pushed"] == 1 and not msgs3, str(msgs3))
 
-    print("\n[5] 分类合并正确")
-    multi = [g for g in GROUPS if len(g.channels) > 1]
-    g0 = multi[0]
-    res4, cards4, _ = run_with(
-        {"version": 2, "initialized": True,
-         "seen": {k: v for k, v in state["seen"].items() if k != g0.key}},
-        base_cfg())
-    labels = [c[1] for c in cards4 if c[0] == g0.primary.title]
-    check("多频道文章标了多个分类", labels and len(labels[0]) == len(g0.channels),
-          str(labels))
+    print("\n[5] 卡片不再显示分类行")
+    from notifier import build_card
+    card = build_card(GROUPS[0].primary, ["技术", "商业"])
+    check("卡片不含“分类：”行", "分类：" not in card, card[:200])
+    check("build_card 仍保留标题原文链接", "<b><a href=" in card, card[:200])
 
     print("\n[6] 全部发送失败要抛错")
     try:
-        run_with({"version": 2, "initialized": True,
+        run_with({"version": 2, "initialized": True, "source": "rss",
                   "seen": dict(list(state["seen"].items())[:75])},
                  base_cfg(), send_ok=False)
         check("应抛 RuntimeError", False, "没有抛错")

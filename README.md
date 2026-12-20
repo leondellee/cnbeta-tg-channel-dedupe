@@ -1,7 +1,11 @@
-# cnBeta 五频道去重聚合
+# cnBeta 去重聚合（官网 RSS）
 
-把 5 个 cnBeta 推送频道的重复内容合并成一条，按原文地址去重后推到你 Telegram 私聊。
+从 cnBeta 官网 RSS（`https://rss.cnbeta.com.tw/`）抓最新文章，按原文地址去重后推到你 Telegram 私聊。
 **部署后不在你电脑上跑，不消耗任何 token，每 5 分钟自动汇总一次。**
+
+> 2026-12-20：上游 cnBeta Telegram 频道把全部文章链接错配成 `/articles/soft/…`，
+> 该路径现在直接 404，导致点不开也生成不了 Instant View。已改为直接抓官网 RSS，
+> 使用 RSS `<link>` 的正确栏目地址（tech / game / science / movie）；卡片不再显示「分类：」行。
 
 > 链路：Cloudflare Worker（cron `*/5`，秒级准时）→ `workflow_dispatch` → GitHub Actions
 > 抓取去重推送。Actions 自带的 schedule 会被节流成几小时一次，只留作兜底。
@@ -14,27 +18,20 @@
 ## 它做什么
 
 ```
-cnbeta_com（精选）┐
-cnbeta_com_tech   │
-cnbeta_com_business├─→ 抓预览页 → 按原文地址归组 → 与历史比对 → 完整卡片 → 你的私聊
-cnbeta_com_media  │        （同轮合并）      （跨轮去重）
-cnbeta_com_buzz   ┘
+https://rss.cnbeta.com.tw/ → 解析 title/link/description/pubDate
+        → 按原文地址归组 → 与历史比对 → 完整卡片 → 你的私聊
 ```
 
-一篇文章被推到 3 个频道，你只会收到 1 条，分类行自动合并成「精选 · 技术 · 商业」。
+### 数据源：官网 RSS（默认）
 
-### 频道 → 分类映射
+- URL：`https://rss.cnbeta.com.tw/`（官网首页「订阅资讯」/RSS 链接）
+- 最新 150 条，覆盖约 43 小时（`max_age_hours=36` 足够覆盖）
+- `<link>` 是官网正确栏目地址（`/articles/tech|game|science|movie/…`），不是上游频道的 `/soft/`
+- `<description>` 提供摘要；配图由 Telegram 抓原文页 `og:image` 生成
+- 不再按 5 个 Telegram 频道抓取，也不再推断「精选/技术/商业/娱乐/八卦」分类
 
-| 频道 | 卡片里显示 |
-|---|---|
-| `cnbeta_com` | 精选 |
-| `cnbeta_com_tech` | 技术 |
-| `cnbeta_com_business` | 商业 |
-| `cnbeta_com_media` | 娱乐 |
-| `cnbeta_com_buzz` | 八卦 |
-
-> 每条消息正文里那排 `[精选新闻] · [软硬件技术] · …` 是**固定的五个频道链接**，
-> 不代表本条归属，所以分类改由「来源频道」推断，出现几个频道就标几个。
+> 历史模式 `source: "channels"` 仍保留在代码中（`collect_channels`），但上游链接已坏，默认不再使用。
+> 2026-11-04 的历史数据（100 条、85 篇、15% 重复）仍可作为去重测试样本。
 
 ---
 
@@ -42,20 +39,18 @@ cnbeta_com_buzz   ┘
 
 三层，从硬到软：
 
-1. **原文地址（主键）**——同一篇文章在 5 个频道里的 `href` 完全一致，只差主机名
-   （`cnbeta.com` / `cnbeta.com.tw` / `m.` / `www.`）。归一化后是天然唯一键。
-   实测 100 条样本里 85 个唯一地址、85 个唯一标题，一一对应，零碰撞。
-2. **文章 ID（二级键）**——`/articles/soft/1584994.htm` 会 301 跳到
-   `/articles/tech/1584994.htm`（换栏目），地址归一化后路径不同，但仍是同一篇。
-   所以额外用文章数字 ID 判重，避免换栏目后重复推送。
+1. **原文地址（主键）**——RSS 的 `<link>` 是官网正确栏目地址；归一化忽略协议/主机名
+   （`cnbeta.com` / `cnbeta.com.tw` / `m.` / `www.`）、查询串和末尾斜杠。
+2. **文章 ID（二级键）**——同一篇文章换栏目路径后地址不同，但数字 ID 相同
+   （历史 `/articles/soft/…` 与正确栏目路径也共用同一 ID）；额外用文章 ID 判重。
 3. **标题指纹（兜底）**——地址缺失或换域名时用；只在 **6 小时**窗口内生效，
    防止把「同名不同文」（系列报道）误杀。
-4. **同轮归组**——一轮抓取里同一篇出现在多个频道，先合并再决定发不发；
-   代表条目取摘要最长的那条，分类取并集。
+4. **同轮归组**——RSS 若出现同地址/同 ID 的重复条目，先合并再决定发不发；
+   代表条目取摘要最长的那条。
 
 状态存 `output/state.json`，由工作流提交回仓库；只保留 7 天、上限 4000 条。
 
-### 实测（2026-11-04 抓的 5 个页面）
+### 历史频道模式实测（2026-11-04 抓的 5 个页面）
 
 | 指标 | 数值 |
 |---|---|
@@ -130,12 +125,10 @@ npx wrangler secret put GH_TOKEN
 
 ## 卡片样式
 
-和原频道一致：正文只有标题和分类，**下面的图、标题、描述全部由 Telegram 的链接预览生成**。
+正文只有一行粗体标题链接（**2026-12-20 起不再显示「分类：」行**），**下面的图、标题、描述全部由 Telegram 的链接预览生成**。
 
 ```
 《GTA6》数字版11月10日开放预载 容量达212GB          ← 粗体，本身就是原文链接，点标题即跳转
-
-分类：娱乐                                          ← 来源频道并集，纯文本（不做成链接）
 
 ┌──────────────────────────────────┐
 │ [文章封面图，大图]                 │   ← Telegram 抓 og:image
@@ -188,18 +181,19 @@ python tools/deploy.py https://github.com/<用户名>/cnbeta-dedupe.git
 
 然后 Actions 标签页 → `cnbeta-dedupe` → Run workflow 手动跑一次。
 
-> **首次运行只建立基线，不补发历史**（否则一上线刷 85 条）。
-> 日志里出现 `[冷启动] 建立基线 85 篇，未推送` 就是正常。
+> **首次运行只建立基线，不补发历史**；RSS 当前 150 条，首次会建立约 150 篇基线。
+> 日志里出现 `[冷启动] 建立基线 … 篇，未推送` 就是正常。
 
 ---
 
 ## 本地调试
 
 ```bash
-# 回归测试（解析 / 归一化 / 归组 / 跨轮去重，29 项）
+# 回归测试（解析 / RSS / 归一化 / 归组 / 跨轮去重，39 项）
 python tests/test_dedupe.py
 
-# 主流程回归（冷启动 / 批次 / 上限 / 全失败报错，12 项，离线跑）
+# 主流程回归（冷启动 / 切换数据源基线 / 批次 / 上限 / 全失败报错，16 项，离线跑）
+# 注意：fixtures 超过 36h 时默认会触发过期保护，需用 RUNBOOK 的冻结时钟方式
 python tests/test_flow.py
 
 # 只看判定，不发消息
@@ -229,7 +223,8 @@ python src/service.py --check
 | `bot_token` | — | BotFather 给的 token |
 | `chat_id` | — | 接收私聊的数字 ID |
 | `proxy` | — | 本地代理，云端留空 |
-| `pages` | 1 | 每频道抓几页（1 页 20 条，按 4.7 小时间隔算足够覆盖） |
+| `source` | `rss` | `rss`=官网 RSS（默认）；`channels`=历史 Telegram 频道模式（链接已坏，仅回退/对照） |
+| `pages` | 1 | 仅 `source=channels` 时每频道抓几页 |
 | `max_push_per_run` | 60 | 单轮最多推几条，超出留下轮 |
 | `max_age_hours` | 36 | 超过这个时长的旧闻只记账不推送（防停机后刷旧闻） |
 | `batch_header` | true | 满 6 条时先发一条「上午场 · N 条」的抬头 |
@@ -244,19 +239,19 @@ python src/service.py --check
 ```
 cnbeta-dedupe/
 ├── src/
-│   ├── parser.py     t.me/s 页面解析（cnBeta 模板）
+│   ├── parser.py     cnBeta RSS 解析 + 历史 t.me/s 页面解析
 │   ├── dedupe.py     归一化 / 指纹 / 归组 / 状态
-│   ├── notifier.py   卡片渲染 + sendPhoto/sendMessage
-│   └── service.py    主流程（抓 → 合并 → 去重 → 推）
+│   ├── notifier.py   卡片渲染 + sendMessage/link preview
+│   └── service.py    主流程（RSS → 归组 → 去重 → 推）
 ├── tools/
 │   ├── preview.py    样卡预览（验收样式用）
 │   ├── setup_bot.py  新 bot 配置助手
 │   ├── diagnose_preview.py  逐篇检查 OG 标签与 TelegramBot 抓取结果
 │   └── deploy.py     一键推 GitHub
 ├── tests/
-│   ├── test_dedupe.py      29 项回归（解析/去重）
-│   ├── test_flow.py        12 项回归（主流程，离线）
-│   └── fixtures/*.html     5 个真实频道页快照
+│   ├── test_dedupe.py      39 项回归（解析/RSS/去重）
+│   ├── test_flow.py        16 项回归（主流程，离线；时间敏感）
+│   └── fixtures/           RSS 样本 + 5 个历史频道页快照
 ├── .github/workflows/aggregate.yml
 ├── cloudflare-cron/
 │   ├── worker.js    每 5 分钟戳一次 workflow_dispatch
@@ -269,9 +264,10 @@ cnbeta-dedupe/
 
 ## 常见问题
 
-**为什么不用 Telegram 原生转发？**
-Bot 无法读取它不在其中的频道；即使能读，原生转发也会把同一篇文章转 3 次。
-所以走「抓公开预览页 → 自己渲染卡片」的路子，不需要任何账号授权。
+**为什么改抓官网 RSS？**
+2026-12-20 上游 cnBeta Telegram 频道把全部文章链接错配成 `/articles/soft/…`，该路径现在直接 404，
+点标题打不开，Telegram 也生成不了 Instant View。官网 RSS `https://rss.cnbeta.com.tw/` 的 `<link>`
+带正确栏目地址，且最新 150 条覆盖约 43 小时（`max_age_hours=36`），因此直接作为主数据源；不需要任何账号授权。
 
 **会不会重复推？**
 不会。发成功才记账（`dd.mark` 在 `send_card` 返回 ok 之后），失败的下一轮重试；
@@ -291,8 +287,8 @@ Bot 无法读取它不在其中的频道；即使能读，原生转发也会把�
 现在的处理是：发完检查 `web_page`，缺了就 `deleteMessage` 删掉、隔 6 秒重发一次。
 若某篇原文页本身缺 `og:image`（cnbeta 偶尔会有），重发也无济于事——原频道同样如此。
 
-> 注：cnbeta 的 `/articles/soft/xxx.htm` 会 301 到 `/articles/tech|game/xxx.htm`，
-> Telegram 会自动跟随，不影响预览，也不影响去重（另有文章 ID 兜底）。
+> 注：2026-12-20 起 cnbeta 的 `/articles/soft/xxx.htm` 直接返回 404（不再 301 到正确栏目），
+> 所以必须使用 RSS 的 `<link>`；去重仍按文章数字 ID 兜底，历史 state 里的旧 `/soft/` 键不会导致重发。
 
 **发现重复或漏推怎么办？**
 - 重复：把地址加进 `dedupe.normalize_url` 的主机别名表，或调小 `TITLE_WINDOW_SEC`

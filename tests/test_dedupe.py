@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dedupe import (Deduper, group_posts, normalize_url,  # noqa: E402
                     post_key, title_fingerprint)
-from parser import parse  # noqa: E402
+from parser import parse, parse_rss  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 CHANNELS = ["cnbeta_com", "cnbeta_com_tech", "cnbeta_com_business",
@@ -162,6 +162,29 @@ def main() -> None:
     d4.mark(group_posts([new])[0])
     check("超过 7 天的记录被清掉", d4.prune() == 1, f"清了 {len(d4.seen)}")
     check("未过期记录保留", len(d4.seen) == 1)
+
+    print("\n[9] RSS 解析（官网直抓）")
+    rss_xml = (FIXTURES / "cnbeta_rss_sample.xml").read_text(encoding="utf-8")
+    rss_posts = parse_rss(rss_xml)
+    check("RSS sample 解析 3 条", len(rss_posts) == 3, f"实际 {len(rss_posts)}")
+    check("RSS 链接带正确栏目（不是 /soft/）",
+          all("/articles/" in p.article_url and "/soft/" not in p.article_url
+              for p in rss_posts),
+          str([p.article_url for p in rss_posts]))
+    check("RSS 有标题/摘要/时间/文章 ID",
+          all(p.title and p.summary and p.date and p.msg_id for p in rss_posts))
+    check("RSS 摘要不含“阅读全文”尾巴",
+          all("阅读全文" not in p.summary for p in rss_posts))
+    check("RSS 日期转为 UTC ISO8601",
+          all(p.date.endswith("+00:00") for p in rss_posts),
+          str([p.date for p in rss_posts]))
+    check("RSS post.link 回退原文地址",
+          all(p.link == p.article_url for p in rss_posts))
+    rg = group_posts(rss_posts)
+    check("RSS 可归组", len(rg) == 3, f"实际 {len(rg)}")
+    check("RSS 去重键是正确原文地址",
+          rg[0].key.startswith("u:cnbeta.com.tw/articles/tech/"),
+          rg[0].key)
 
     print(f"\n{'=' * 46}\n通过 {passed} 项，失败 {failed} 项\n")
     sys.exit(1 if failed else 0)

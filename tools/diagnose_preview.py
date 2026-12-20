@@ -1,38 +1,38 @@
 # -*- coding: utf-8 -*-
 """诊断：为什么部分卡片没有链接预览。
 
-Telegram 抓预览时用的是 `TelegramBot (like TwitterBot)` 这个 UA。这里按同样的 UA
-去取每一篇，看：状态码、是否重定向、有无 og:title / og:description / og:image。
+Telegram 抓预览时用 `TelegramBot (like TwitterBot)` 这个 UA。这里从
+cnBeta 官网 RSS 取最新文章（正确栏目链接），看状态码、最终地址、有无
+og:title / og:description / og:image。
 """
 
-import json
 import re
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-PROXY = "http://127.0.0.1:7890"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from service import collect, load_config  # noqa: E402
+
 TG_UA = "TelegramBot (like TwitterBot)"
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 
-IDS = [1585002, 1585000, 1584998, 1584996, 1584994, 1584992, 1584990]
 
-
-def opener():
+def opener(proxy):
     return urllib.request.build_opener(
-        urllib.request.ProxyHandler({"http": PROXY, "https": PROXY}))
+        urllib.request.ProxyHandler({} if not proxy
+                                    else {"http": proxy, "https": proxy}))
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def probe(url, ua):
+def probe(url, ua, proxy):
     req = urllib.request.Request(url, headers={"User-Agent": ua,
                                                "Accept-Language": "zh-CN,zh;q=0.9"})
     try:
-        r = opener().open(req, timeout=25)
+        r = opener(proxy).open(req, timeout=25)
         return r.status, r.geturl(), r.read().decode("utf-8", "ignore")
     except urllib.error.HTTPError as e:
         body = ""
@@ -52,18 +52,20 @@ def og(html, tag):
 
 
 def main():
+    cfg = load_config()
+    proxy = cfg.get("proxy") or None
+    posts, _failed = collect(cfg)
     print(f"{'文章':>8}  {'UA':8} {'状态':>5}  {'og:title':9} {'og:desc':7} {'og:image':8} 最终地址")
     print("-" * 104)
-    for aid in IDS:
-        url = f"https://www.cnbeta.com.tw/articles/soft/{aid}.htm"
+    for p in posts[:5]:
+        print(f"[{p.msg_id}] {p.title[:60]}")
         for label, ua in (("TG", TG_UA), ("浏览器", BROWSER_UA)):
-            code, final, body = probe(url, ua)
-            has_img = bool(og(body, "og:image"))
-            print(f"{aid:>8}  {label:8} {code:>5}  "
-                  f"{'有' if og(body,'og:title') else '无':9} "
-                  f"{'有' if og(body,'og:description') else '无':7} "
-                  f"{'有' if has_img else '无':8} "
-                  f"{final.replace('https://www.cnbeta.com.tw','')[:40]}")
+            code, final, body = probe(p.article_url, ua, proxy)
+            print(f"{p.msg_id:>8}  {label:8} {code:>5}  "
+                  f"{'有' if og(body, 'og:title') else '无':9} "
+                  f"{'有' if og(body, 'og:description') else '无':7} "
+                  f"{'有' if og(body, 'og:image') else '无':8} "
+                  f"{final.replace('https://www.cnbeta.com.tw', '')[:60]}")
         print()
 
 

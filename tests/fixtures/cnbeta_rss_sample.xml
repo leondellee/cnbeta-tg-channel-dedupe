@@ -1,0 +1,43 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss version="2.0">
+<channel>
+<title>cnBeta.COM.TW RSS订阅</title>
+<link>https://www.cnbeta.com.tw</link>
+<description>cnBeta.COM.TW - 简明IT新闻,网友媒体与言论平台</description>
+<generator>www.cnbeta.com.tw</generator>
+<language>zh-cn</language>
+<copyright>@cnbeta.com.tw</copyright>
+<image>
+	<url>https://static.cnbetacdn.com/logo.png</url>
+	<title>cnBeta.COM.TW</title>
+	<link>https://www.cnbeta.com.tw</link>
+</image>
+<pubDate>Sun, 20 Dec 2026 00:43:18 GMT</pubDate>
+<item>
+	<title>Anthropic限制Claude参与大模型研究 引发部分科技界人士质疑</title>
+	<link>https://www.cnbeta.com.tw/articles/tech/1591602.htm</link>
+	<description> &lt;p&gt;据Business Insider报道，&lt;strong&gt;Anthropic扩大对Claude参与人工智能研究的限制后&lt;/strong&gt;，引发科技界部分人士质疑。&lt;strong&gt;Hugging Face首席执行官克莱姆·德朗格（Clem Delangue）称，这是一项“非常糟糕的决定”，担忧此举会让强大的技术能力进一步集中在少数人手中。&lt;/strong&gt;&lt;/p&gt; &lt;a href="https://www.cnbeta.com.tw/articles/tech/1591602.htm" target="_blank"&gt;&lt;strong&gt;阅读全文&lt;/strong&gt;&lt;/a&gt; </description>
+	<author>ugmbbc</author>
+	<source>cnBeta.COM</source>
+	<pubDate>Sat, 19 Dec 2026 23:37:52 GMT</pubDate>
+	<guid>https://www.cnbeta.com.tw/articles/tech/1591602.htm</guid>
+</item>
+<item>
+	<title>FAA吹哨人称AI系统仓促上线令空管员“困惑又沮丧”</title>
+	<link>https://www.cnbeta.com.tw/articles/tech/1591600.htm</link>
+	<description> &lt;p&gt;美国联邦航空管理局（FAA）的一名空中交通管制员表示，一款名为SMART系统的人工智能工具被“仓促整合”进工作流程，已让他的同事们感到“困惑和沮丧”。&lt;/p&gt; &lt;a href="https://www.cnbeta.com.tw/articles/tech/1591600.htm" target="_blank"&gt;&lt;strong&gt;阅读全文&lt;/strong&gt;&lt;/a&gt; </description>
+	<author>ugmbbc</author>
+	<source>cnBeta.COM</source>
+	<pubDate>Sat, 19 Dec 2026 20:44:29 GMT</pubDate>
+	<guid>https://www.cnbeta.com.tw/articles/tech/1591600.htm</guid>
+</item>
+<item>
+	<title>Anthropic推出类Rust语言Rattle 把形式化验证嵌入构建流程</title>
+	<link>https://www.cnbeta.com.tw/articles/tech/1591598.htm</link>
+	<description> &lt;p&gt;Anthropic 发布了名为 Rattle 的编程语言。这门语言的语法类似 Rust，并把形式化验证直接纳入构建流程。它可能改变工程团队审查和合并 AI 生成代码的方式。&lt;/p&gt; &lt;a href="https://www.cnbeta.com.tw/articles/tech/1591598.htm" target="_blank"&gt;&lt;strong&gt;阅读全文&lt;/strong&gt;&lt;/a&gt; </description>
+	<author>ugmbbc</author>
+	<source>cnBeta.COM</source>
+	<pubDate>Sat, 19 Dec 2026 18:24:45 GMT</pubDate>
+	<guid>https://www.cnbeta.com.tw/articles/tech/1591598.htm</guid>
+</item>
+</channel></rss>

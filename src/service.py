@@ -26,9 +26,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dedupe import Deduper, Group, group_posts  # noqa: E402
 from notifier import get_me, send_card, send_message  # noqa: E402
-from parser import Post, parse  # noqa: E402
+from parser import Post, parse, parse_rss  # noqa: E402
 
-# 源频道 → 展示用分类（顺序即卡片里的排列顺序）
+# cnBeta 官网 RSS：链接带正确栏目（tech/game/science/movie），不再依赖
+# 上游 Telegram 频道的 /soft/ 链接（2026-12-20 起持续 404）。
+RSS_URL = "https://rss.cnbeta.com.tw/"
+
+# 上游 Telegram 频道 → 展示用分类（仅 source=channels 回退/历史参考用）
 CHANNELS: list[tuple[str, str]] = [
     ("cnbeta_com", "精选"),
     ("cnbeta_com_tech", "技术"),
@@ -60,6 +64,7 @@ def load_config() -> dict:
     cfg.setdefault("bot_token", os.environ.get("TG_BOT_TOKEN", ""))
     cfg.setdefault("chat_id", os.environ.get("TG_CHAT_ID", ""))
     cfg.setdefault("proxy", os.environ.get("TG_PROXY", ""))
+    cfg.setdefault("source", "rss")
     cfg.setdefault("pages", 1)
     cfg.setdefault("max_push_per_run", 60)
     cfg.setdefault("max_age_hours", 36)
@@ -99,7 +104,8 @@ def _proxy_chain(configured: str) -> list[str | None]:
     return chain
 
 
-def fetch(url: str, chain: list[str | None], timeout: int = 25) -> str | None:
+def fetch(url: str, chain: list[str | None], timeout: int = 25,
+          must_contain: str = "tgme_widget_message") -> str | None:
     import urllib.request
     errors: list[str] = []
     for px in chain:
@@ -114,8 +120,8 @@ def fetch(url: str, chain: list[str | None], timeout: int = 25) -> str | None:
             })
             resp = opener.open(req, timeout=timeout)
             body = resp.read().decode("utf-8", "ignore")
-            if "tgme_widget_message" not in body:
-                errors.append(f"{label}: 页面无消息结构（len={len(body)}）")
+            if must_contain and must_contain not in body:
+                errors.append(f"{label}: 页面无预期结构（len={len(body)}）")
                 continue
             return body
         except Exception as e:
@@ -154,7 +160,8 @@ def fetch_channel(channel: str, chain: list[str | None],
 # 主流程
 # ---------------------------------------------------------------------------
 
-def collect(config: dict) -> tuple[list[Post], list[str]]:
+def collect_channels(config: dict) -> tuple[list[Post], list[str]]:
+    """历史路径：抓 5 个 Telegram 频道公开预览页（上游链接坏了，默认不再用）。"""
     chain = _proxy_chain(config.get("proxy") or "")
     pages = int(config.get("pages", 1))
     posts: list[Post] = []
@@ -168,6 +175,24 @@ def collect(config: dict) -> tuple[list[Post], list[str]]:
             print(f"  [警告] {channel} 解析到 0 条，页面结构可能变了")
         posts.extend(ps)
     return posts, failed
+
+
+def collect_rss(config: dict) -> tuple[list[Post], list[str]]:
+    """主路径：抓 cnBeta 官网 RSS，链接带正确栏目。"""
+    chain = _proxy_chain(config.get("proxy") or "")
+    body = fetch(RSS_URL, chain, must_contain="<item")
+    if not body:
+        return [], ["rss"]
+    posts = parse_rss(body)
+    if not posts:
+        print("  [警告] cnBeta RSS 解析到 0 条，feed 结构可能变了")
+    return posts, []
+
+
+def collect(config: dict) -> tuple[list[Post], list[str]]:
+    if str(config.get("source", "rss")).lower() == "channels":
+        return collect_channels(config)
+    return collect_rss(config)
 
 
 def slot_label() -> str:
@@ -188,6 +213,7 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
     cap = int(config.get("max_push_per_run", 25))
     large_media = bool(config.get("preview_large_media", True))
     silent = bool(config.get("silent", True))
+    source = str(config.get("source", "rss")).lower()
 
     # 缺密钥必须显式失败：否则云端会安静地空跑，看起来「成功」但什么都没发
     if not dry and (not token or not chat_id):
@@ -195,30 +221,42 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
 
     posts, failed = collect(config)
     if verbose:
-        print(f"抓到 {len(posts)} 条 / {len(CHANNELS) - len(failed)} 个频道"
-              + (f"（失败：{', '.join(failed)}）" if failed else ""))
+        if source == "channels":
+            print(f"抓到 {len(posts)} 条 / {len(CHANNELS) - len(failed)} 个频道"
+                  + (f"（失败：{', '.join(failed)}）" if failed else ""))
+        else:
+            print(f"抓到 {len(posts)} 条（cnBeta 官网 RSS）"
+                  + (f"（失败：{', '.join(failed)}）" if failed else ""))
     if not posts:
-        raise RuntimeError("抓取失败：5 个频道均未取到内容，请检查网络或页面结构")
-    if len(failed) == len(CHANNELS):
+        if source == "channels":
+            raise RuntimeError("抓取失败：5 个频道均未取到内容，请检查网络或页面结构")
+        raise RuntimeError("抓取失败：cnBeta RSS 未取到内容，请检查网络或 feed 地址")
+    if source == "channels" and len(failed) == len(CHANNELS):
         raise RuntimeError("抓取失败：所有频道均不可用")
 
     groups = group_posts(posts)
     dd = Deduper(state)
+    switched = dd.initialized and state.get("source") != source
     if verbose:
         dup_in_run = len(posts) - len(groups)
         print(f"归并后 {len(groups)} 篇（同轮内合并 {dup_in_run} 条重复）")
 
-    # ---- 冷启动：只建基线，不补发 -------------------------------------
-    if not dd.initialized:
+    # ---- 冷启动/切换数据源：只建基线，不补发 ---------------------------
+    # 2026-12-20 从 channels 切到 rss 时，旧 state 里没有 source 字段；
+    # 不能把 RSS 最近 36h 的 80 篇直接补发，先当基线建立。
+    if not dd.initialized or switched:
         dd.mark_all(groups)
         dd.set_initialized()
         dd.prune()
+        state["source"] = source
         if not dry:                  # 演练不落盘，免得污染真实状态
             save_state(dd.to_dict())
+        source_label = ("cnBeta 官网 RSS" if source != "channels"
+                        else "、".join(label for _, label in CHANNELS))
         msg = (f"<b>cnBeta 聚合已启动</b>\n\n"
                f"已收录基线 {len(groups)} 篇（不补发历史），"
                f"之后新文章将实时推送。\n"
-               f"来源：{'、'.join(label for _, label in CHANNELS)}")
+               f"来源：{source_label}")
         if not dry and token and chat_id:
             send_message(token, chat_id, msg, proxy=proxy, silent=False)
         print(f"[冷启动] 建立基线 {len(groups)} 篇，未推送")
@@ -263,7 +301,7 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
             from notifier import build_card
             print("[dry_run] 未发送。首条预览：\n" + "-" * 50)
             g = fresh[0]
-            print(build_card(g.primary, [LABEL[c] for c in g.channels]))
+            print(build_card(g.primary))
             print("-" * 50)
             print(f"[dry_run] 另有 {max(0, len(fresh) - 1)} 篇待发")
     else:
@@ -275,9 +313,8 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
             send_message(token, chat_id, head, proxy=proxy, silent=silent)
 
         for g in batch:
-            labels = [LABEL.get(c, c) for c in g.channels]
             attempted += 1
-            ok = send_card(token, chat_id, g.primary, labels, proxy=proxy,
+            ok = send_card(token, chat_id, g.primary, proxy=proxy,
                            large_media=large_media, silent=silent)
             if ok:
                 dd.mark(g)          # 关键：只有发成功才记账，失败下轮重试
@@ -291,6 +328,7 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
         print(f"状态清理：移除 {dropped} 条过期记录")
 
     if not dry:
+        state["source"] = source
         save_state(dd.to_dict())
     stats = dd.stats()
 

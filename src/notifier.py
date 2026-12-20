@@ -1,19 +1,17 @@
 # -*- coding: utf-8 -*-
 """卡片渲染 + Telegram 推送（纯标准库，零第三方依赖）。
 
-卡片形态（2026-11-04 改版：对齐原频道）——正文只有两段：
+卡片形态（2026-12-20 起）——正文只有一行粗体标题链接：
 
     **窃听门本可避免？消息称OpenAI员工已警告安全漏洞多年**   ← 粗体，本身就是原文链接
-
-    分类：精选 · 技术
 
 下面的配图、标题、描述全部由 Telegram 的**链接预览**自动生成（读原文页的
 og:image / og:description），和原频道看到的版式一致。因此这里不用 sendPhoto，
 而是 sendMessage + link_preview_options；摘要不再写进正文，避免和预览重复。
 
-原文页实测（2026-11）：og:title / og:description / og:image / og:site_name 齐全，
-注意 /articles/soft/xxx.htm 会 301 到 /articles/tech/xxx.htm（换栏目），
-Telegram 抓取时会自动跟随。
+2026-12-20：上游 cnBeta Telegram 频道把全部文章链接错配成 /articles/soft/…，
+该路径现在直接 404。已改为抓 cnBeta 官网 RSS，RSS 的 <link> 是正确栏目地址
+（tech / game / science / movie）；卡片正文不再显示「分类：…」行。
 """
 
 from __future__ import annotations
@@ -50,13 +48,10 @@ def _shorten(text: str, limit: int) -> str:
 
 
 def build_card(post, channels: list[str] | None = None) -> str:
-    """渲染卡片正文（parse_mode=HTML），刻意对齐原频道的版式。
-
-    原频道的样子：粗体标题（本身就是原文链接）+ 一排分类标签，下面是 Telegram
-    自己抓出来的链接预览（图 + 标题 + 描述）。所以这里：
+    """渲染卡片正文（parse_mode=HTML）。
 
     - 标题做成 <a> 包 <b>，点标题就能跳原文；
-    - 分类只留纯文本，不做成链接；
+    - **不再显示「分类：…」行**（2026-12-20 用户要求；channels 参数保留兼容）；
     - **不把摘要写进正文**——链接预览里的 og:description 就是这段摘要，
       再写一遍等于重复。只有拿不到原文地址时才退回「标题 + 摘要 + 来源」。
     """
@@ -69,8 +64,6 @@ def build_card(post, channels: list[str] | None = None) -> str:
         head = f"<b>{title}</b>"
 
     parts = [head]
-    if channels:
-        parts.append("分类：" + " · ".join(channels))
 
     if not url:                      # 没有原文链接时，预览无从生成，才带摘要
         body = _shorten(html_mod.escape((post.summary or "").strip()), 800)
@@ -142,7 +135,7 @@ def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
     比原来的 sendPhoto 更快，也不受图床变化影响。
 
     实测补充（2026-11-04）：连带几条带链接的消息时，Telegram 抓预览会被节流，
-    个别消息返回的 result 里没有 web_page（表现为卡片光秃秃的，只有标题和分类）。
+    个别消息返回的 result 里没有 web_page（表现为卡片光秃秃的，只有标题）。
     因此发送后检查 web_page，缺了就删掉、隔 6 秒重发一次。
     遇 429 仍按 retry_after 退避。
     """

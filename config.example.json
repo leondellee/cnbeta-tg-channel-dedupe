@@ -2,6 +2,7 @@
   "bot_token": "在 BotFather 那里拿到的 token",
   "chat_id": "你的 Telegram 数字 ID（找 @userinfobot 查）",
   "proxy": "http://127.0.0.1:7890",
+  "source": "rss",
   "pages": 1,
   "max_push_per_run": 60,
   "max_age_hours": 36,
