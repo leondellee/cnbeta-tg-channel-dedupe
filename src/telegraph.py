@@ -13,6 +13,8 @@ import json
 import os
 import re
 import secrets
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -153,8 +155,12 @@ def _api(method: str, data: dict, proxy: str | None) -> dict:
     req = urllib.request.Request(
         f"{API}/{method}", data=body,
         headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"})
-    with _opener(proxy).open(req, timeout=45) as r:
-        d = json.loads(r.read().decode("utf-8"))
+    try:
+        with _opener(proxy).open(req, timeout=45) as r:
+            d = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "ignore")[:160]
+        raise RuntimeError(f"Telegraph {method} HTTP {e.code}: {detail}") from e
     if not d.get("ok"):
         raise RuntimeError(f"Telegraph {method} failed: {str(d.get('error'))[:200]}")
     return d.get("result") or {}
@@ -187,9 +193,14 @@ def _article_html(url: str, proxy: str | None) -> str:
         return r.read().decode("utf-8", "ignore")
 
 
-def make_mirror(post, proxy: str | None = None) -> str:
+def _make_mirror_once(post, proxy: str | None) -> str:
     """抓原文 → 建 Telegraph 页 → 返回百分号编码后的页面 URL。"""
-    html_text = _article_html(post.article_url, proxy)
+    try:
+        html_text = _article_html(post.article_url, proxy)
+    except Exception as e:
+        # 文章页偶发 404/超时：用 RSS 摘要也能建一个可预览的 Telegraph 页
+        print(f"    原文抓取失败，改用 RSS 摘要建页：{type(e).__name__} {str(e)[:120]}")
+        html_text = ""
     content = extract_content(post, html_text)
     token = _account(proxy)
     title = re.sub(r"\s+", " ", post.title or "").strip()[:256]
@@ -204,3 +215,17 @@ def make_mirror(post, proxy: str | None = None) -> str:
         raise RuntimeError("Telegraph createPage 未返回 url")
     # 6705/6707 实测：%E 编码后的路径在 Telegram 里能出自动预览
     return urllib.parse.quote(url, safe=":/")
+
+
+def make_mirror(post, proxy: str | None = None) -> str:
+    """生成 Telegraph 镜像；Telegraph 偶发 404 等瞬时错误重试 3 次（3s/6s）。"""
+    last = None
+    for attempt in range(3):
+        try:
+            return _make_mirror_once(post, proxy)
+        except Exception as e:
+            last = e
+            if attempt < 2:
+                print(f"    Telegraph 镜像失败（{attempt + 1}/3），重试：{type(e).__name__} {str(e)[:120]}")
+                time.sleep(3 * (attempt + 1))
+    raise last

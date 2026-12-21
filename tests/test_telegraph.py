@@ -66,6 +66,26 @@ def main() -> None:
     fallback = telegraph.extract_content(make_post(), "<html><body>无正文</body></html>")
     check("摘要进入段落", "RSS 摘要" in json.dumps(fallback, ensure_ascii=False))
 
+    print("\n[4] Telegraph 偶发失败重试 3 次（3s/6s）")
+    calls, sleeps = [], []
+    orig_once, orig_sleep = telegraph._make_mirror_once, telegraph.time.sleep
+
+    def flaky(post, proxy):
+        calls.append(1)
+        if len(calls) < 3:
+            raise RuntimeError("Telegraph createPage HTTP 404")
+        return "https://telegra.ph/ok"
+
+    telegraph._make_mirror_once = flaky
+    telegraph.time.sleep = lambda s: sleeps.append(s)
+    try:
+        got = telegraph.make_mirror(make_post())
+    finally:
+        telegraph._make_mirror_once, telegraph.time.sleep = orig_once, orig_sleep
+    check("第 3 次成功返回", got == "https://telegra.ph/ok")
+    check("共尝试 3 次", len(calls) == 3, str(len(calls)))
+    check("退避 3s、6s", sleeps == [3, 6], str(sleeps))
+
     print(f"\n{'=' * 46}\n通过 {passed} 项，失败 {failed} 项\n")
     sys.exit(1 if failed else 0)
 

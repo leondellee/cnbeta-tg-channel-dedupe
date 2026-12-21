@@ -195,7 +195,7 @@ python tests/test_dedupe.py
 # notifier 回归（Telegraph 标题链接 + 原文按钮，16 项，离线）
 python tests/test_notifier.py
 
-# Telegraph 正文转换回归（7 项，离线）
+# Telegraph 正文转换回归（10 项，离线）
 python tests/test_telegraph.py
 
 # 主流程回归（冷启动 / 切换数据源基线 / 批次 / 上限 / 全失败报错，16 项，离线跑）
@@ -258,7 +258,7 @@ cnbeta-dedupe/
 ├── tests/
 │   ├── test_dedupe.py      39 项回归（解析/RSS/去重）
 │   ├── test_notifier.py    16 项回归（Telegraph 链接/原文按钮）
-│   ├── test_telegraph.py   7 项回归（正文→Telegraph 节点）
+│   ├── test_telegraph.py   10 项回归（正文→Telegraph 节点、404 重试）
 │   ├── test_flow.py        16 项回归（主流程，离线；时间敏感）
 │   └── fixtures/           RSS 样本 + 5 个历史频道页快照
 ├── .github/workflows/aggregate.yml
@@ -299,7 +299,7 @@ cnbeta-dedupe/
 2. 标题链接指向 Telegraph 镜像页；原 cnbeta 链接放 inline 按钮「阅读原文（cnBeta）」。
 3. **不传 `link_preview_options`**，让 Telegram 自动生成基础预览 + Instant View；sendMessage 只发一次（不再按 `web_page` 删重试），429 仍按 `retry_after`。
 4. 单轮上限 `max_push_per_run=1`、无批次抬头；cf 调度 5 分钟一轮 ≈ 5 分钟一条。
-5. 镜像创建失败则退回原文链接发送（不丢消息，但可能没预览）。
+5. Telegraph API 偶发 404（13:55/14:00 实测）→ `make_mirror` 重试 3 次（3s/6s）；文章正文抓取失败时用 RSS 摘要建页；最终仍失败才退回原文链接发送（不丢消息，但可能没预览）。
 
 `telegraph_mirror` 可设为 false 关闭镜像（走原文链接）。首次会临时 `createAccount` 建 Telegraph 账号（可设 env `TELEGRAPH_TOKEN` 复用固定账号）。
 
