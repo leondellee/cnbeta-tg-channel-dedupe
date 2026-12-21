@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dedupe import Group, group_posts  # noqa: E402
 from notifier import build_card, get_me, send_card, send_message  # noqa: E402
-from service import collect, load_config  # noqa: E402
+from service import collect, load_config, make_mirror_url  # noqa: E402
 
 
 def pick(groups: list[Group], count: int) -> list[Group]:
@@ -60,12 +60,18 @@ def main() -> None:
                      "看完告诉我哪里要改。", proxy=proxy, silent=False)
 
     for i, g in enumerate(picks, 1):
+        link_url = ""
+        if cfg.get("telegraph_mirror", True):
+            try:
+                link_url = make_mirror_url(g.primary, proxy)
+            except Exception as e:
+                print(f"Telegraph 镜像失败：{type(e).__name__} {str(e)[:120]}")
         print(f"\n--- 样本 {i}（{g.primary.channel}）---")
-        print(build_card(g.primary))
+        print(build_card(g.primary, link_url=link_url))
         if not no_send and chat_id:
             ok = send_card(token, chat_id, g.primary, proxy=proxy,
                            large_media=cfg.get("preview_large_media", True),
-                           silent=False)
+                           silent=False, link_url=link_url)
             print(f"[{'已发送' if ok else '发送失败'}]")
 
     print("\n完成。本次预览不写入去重状态，不影响正式推送。")

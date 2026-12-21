@@ -6,6 +6,7 @@
   "pages": 1,
   "max_push_per_run": 1,
   "max_age_hours": 36,
+  "telegraph_mirror": true,
   "silent": true,
   "dry_run": false,
   "preview_large_media": true

@@ -61,32 +61,34 @@ def base_cfg(**over):
     return cfg
 
 
-def run_with(state, cfg, send_ok=True):
+def run_with(state, cfg, send_ok=True, mirror_url=""):
     """替换网络层，记录发送内容。"""
     sent_cards, sent_msgs = [], []
 
     def fake_card(token, chat_id, post, channels=None, **kw):
         if not send_ok:
             return False
-        sent_cards.append((post.title, tuple(channels or ())))
+        sent_cards.append((post.title, tuple(channels or ()), kw.get("link_url") or ""))
         return True
 
     def fake_msg(token, chat_id, text, **kw):
         sent_msgs.append(text)
         return True
 
-    orig = (service.collect, service.send_card, service.send_message, service.STATE_PATH)
+    orig = (service.collect, service.send_card, service.send_message,
+            service.make_mirror_url, service.STATE_PATH)
     # run_once 会落盘，测试必须指向临时文件，否则会写脏生产用的 output/state.json
     tmp_state = Path(tempfile.gettempdir()) / "cnbeta_flow_test_state.json"
     service.STATE_PATH = tmp_state
     service.collect = lambda c: (POSTS, [])
     service.send_card = fake_card
     service.send_message = fake_msg
+    service.make_mirror_url = lambda post, proxy: mirror_url
     try:
         result = service.run_once(cfg, state, verbose=False)
     finally:
         (service.collect, service.send_card, service.send_message,
-         service.STATE_PATH) = orig
+         service.make_mirror_url, service.STATE_PATH) = orig
         tmp_state.unlink(missing_ok=True)
     return result, sent_cards, sent_msgs
 
@@ -152,6 +154,16 @@ def main() -> None:
         check("应抛 RuntimeError", False, "没有抛错")
     except RuntimeError as e:
         check("应抛 RuntimeError", "全部发送失败" in str(e), str(e))
+
+    print("\n[7] Telegraph 镜像 URL 传给 send_card")
+    state5 = {"version": 2, "initialized": True, "source": "rss",
+              "seen": {k: v for k, v in state4["seen"].items()}}
+    for g in groups[-1:]:
+        state5["seen"].pop(g.key, None)
+    res5, cards5, _ = run_with(state5, base_cfg(), mirror_url="https://telegra.ph/test-abcd")
+    check("发 1 条并带 Telegraph link_url",
+          res5["pushed"] == 1 and cards5 and cards5[0][2] == "https://telegra.ph/test-abcd",
+          str(cards5[-1] if cards5 else ""))
 
     print(f"\n{'=' * 46}\n通过 {passed} 项，失败 {failed} 项\n")
     sys.exit(1 if failed else 0)

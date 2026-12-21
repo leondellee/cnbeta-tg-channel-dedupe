@@ -47,16 +47,17 @@ def _shorten(text: str, limit: int) -> str:
     return cut.rstrip("，,、 ") + "…"
 
 
-def build_card(post, channels: list[str] | None = None) -> str:
+def build_card(post, channels: list[str] | None = None,
+               link_url: str | None = None) -> str:
     """渲染卡片正文（parse_mode=HTML）。
 
-    - 标题做成 <a> 包 <b>，点标题就能跳原文；
+    - 标题做成 <a> 包 <b>；默认跳原文，传 link_url 时跳 Telegraph 镜像；
     - **不再显示「分类：…」行**（2026-12-20 用户要求；channels 参数保留兼容）；
     - **不把摘要写进正文**——链接预览里的 og:description 就是这段摘要，
       再写一遍等于重复。只有拿不到原文地址时才退回「标题 + 摘要 + 来源」。
     """
     title = html_mod.escape(re.sub(r"\s+", " ", post.title or "").strip())
-    url = (post.article_url or "").strip()
+    url = (link_url or post.article_url or "").strip()
 
     if url:
         head = f'<b><a href="{html_mod.escape(url, quote=True)}">{title}</a></b>'
@@ -87,8 +88,9 @@ def _opener(proxy: str | None):
 
 def _api_call(token: str, method: str, payload: dict,
               proxy: str | None) -> tuple[bool, str, dict]:
-    """返回 (ok, 错误描述, result)。result 里可能有 message_id / web_page；
-    web_page 只用于日志诊断——Telegram 的预览可能是异步补的，不能据此删消息。"""
+    """返回 (ok, 错误描述, result)。注意：sendMessage 的 result 里没有
+    web_page 不代表消息没有预览（2026-12-21 实测 6705 有预览但字段缺失），
+    所以不能用它判断预览是否成功。"""
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         API.format(token=token, method=method), data=data,
@@ -125,65 +127,38 @@ def _explain(err: str, token: str) -> None:
         print("    → 触发限流，本轮剩余的下一轮再发")
 
 
-# 2026-12-20 实测：首次 sendMessage 几乎总是不带 web_page；不重发的话 Telegram
-# 也不会事后补上。删除后在 6 秒重发只有部分成功（16:25 5 条全 miss，16:35 3 条
-# 仅第 1 条成功，18:25 空档后 2 条全成功）。改成最多 3 次、退避 6s/12s，并把
-# 每次是否拿到 web_page 打日志，便于观察。
-PREVIEW_RETRY_DELAYS = (6, 12)
-
-
 def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
               proxy: str | None = None, large_media: bool = True,
-              silent: bool = True) -> bool:
+              silent: bool = True, link_url: str | None = None) -> bool:
     """发一条卡片。
 
-    走 sendMessage + link_preview_options，让 Telegram 自己抓原文页生成预览
-    （大图 + 标题 + 描述），效果与原频道一致。这条路径不需要下载/上传图片，
-    比原来的 sendPhoto 更快，也不受图床变化影响。
-
-    注意（2026-12-20 修正）：sendMessage 的 result 没带 web_page 是常态；
-    不删重发时 Telegram 也不会事后补预览。现在首次缺 web_page 就删除，
-    按 6s、12s 退避重发，最多 3 次；拿到 web_page 后立即保留。3 次后仍无
-    则保留最后一条消息（不丢新闻），并明确写日志。遇 429 仍按 retry_after。
+    2026-12-21 实测：Telegram 的 sendMessage 返回没有 web_page 并不代表没有
+    预览（消息 6705 实际有即时预览但字段缺失），所以不能再用它做删除重试。
+    另外 cnbeta 原链接本身不出预览；改用 Telegraph 镜像链接作标题链接、
+    不传 link_preview_options（自动预览才能成功），原文放进 inline 按钮。
+    large_media 参数保留兼容，已不再使用。遇 429 仍按 retry_after 重试。
     """
-    text = build_card(post, channels)
+    text = build_card(post, channels, link_url=link_url)
     if len(text) > MAX_TEXT:
         text = text[: MAX_TEXT - 1] + "…"
 
-    url = (post.article_url or "").strip()
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML",
                "disable_notification": silent}
-    if url:
-        payload["link_preview_options"] = {
-            "url": url,
-            "prefer_large_media": bool(large_media),
-            "show_above_text": False,
-        }
-    else:
-        payload["link_preview_options"] = {"is_disabled": True}
+    orig_url = (post.article_url or "").strip()
+    if link_url and orig_url and link_url != orig_url:
+        payload["reply_markup"] = {"inline_keyboard": [[
+            {"text": "阅读原文（cnBeta）", "url": orig_url}]]}
 
-    attempts = 1 + len(PREVIEW_RETRY_DELAYS)
     last_err = ""
-    for attempt in range(attempts):
-        ok, err, res = _api_call(token, "sendMessage", payload, proxy)
+    for attempt in range(2):
+        ok, err, _res = _api_call(token, "sendMessage", payload, proxy)
         if ok:
-            if not url or res.get("web_page"):
-                if url and attempt:
-                    print(f"    重发后已带上预览：{post.title[:30]}")
-                return True
-            if attempt < attempts - 1 and res.get("message_id"):
-                print(f"    未挂上预览，删除后重发（{attempt + 1}/{attempts}）：{post.title[:30]}")
-                _api_call(token, "deleteMessage",
-                          {"chat_id": chat_id, "message_id": res["message_id"]}, proxy)
-                time.sleep(PREVIEW_RETRY_DELAYS[attempt])
-                continue
-            print(f"    重试后仍未带 web_page，保留消息：{post.title[:30]}")
             return True
         last_err = err
         print(f"    sendMessage 失败：{err}")
 
         wait = _retry_after(err)
-        if attempt < attempts - 1 and wait:
+        if attempt == 0 and wait:
             print(f"    触发限流，等待 {wait}s 后重试")
             time.sleep(wait)
             continue

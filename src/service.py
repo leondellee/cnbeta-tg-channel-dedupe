@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+import telegraph  # noqa: E402
 from dedupe import Deduper, Group, group_posts  # noqa: E402
 from notifier import get_me, send_card, send_message  # noqa: E402
 from parser import Post, parse, parse_rss  # noqa: E402
@@ -67,6 +68,7 @@ def load_config() -> dict:
     cfg.setdefault("pages", 1)
     cfg.setdefault("max_push_per_run", 1)  # 每轮最多 1 条（约 5 分钟一条），避开预览限流
     cfg.setdefault("max_age_hours", 36)
+    cfg.setdefault("telegraph_mirror", True)  # cnbeta 原链接没有预览：标题改链 Telegraph 镜像
     cfg.setdefault("preview_large_media", True)
     cfg.setdefault("silent", True)
     cfg.setdefault("dry_run", False)
@@ -193,6 +195,11 @@ def collect(config: dict) -> tuple[list[Post], list[str]]:
     return collect_rss(config)
 
 
+def make_mirror_url(post, proxy: str | None) -> str:
+    """生成 cnBeta 文章的 Telegraph 镜像 URL（单独成函数便于测试替换）。"""
+    return telegraph.make_mirror(post, proxy)
+
+
 def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
     token = config.get("bot_token", "")
     chat_id = str(config.get("chat_id", ""))
@@ -295,9 +302,19 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
     else:
         batch = fresh[:cap]
         for g in batch:
+            link_url = ""
+            if config.get("telegraph_mirror", True):
+                try:
+                    link_url = make_mirror_url(g.primary, proxy) or ""
+                except Exception as e:
+                    print(f"    Telegraph 镜像失败，退回原文链接：{type(e).__name__} {str(e)[:120]}")
+                else:
+                    if verbose and link_url:
+                        print(f"    Telegraph 镜像：{link_url[:110]}")
             attempted += 1
             ok = send_card(token, chat_id, g.primary, proxy=proxy,
-                           large_media=large_media, silent=silent)
+                           large_media=large_media, silent=silent,
+                           link_url=link_url or None)
             if ok:
                 dd.mark(g)          # 关键：只有发成功才记账，失败下轮重试
                 sent += 1

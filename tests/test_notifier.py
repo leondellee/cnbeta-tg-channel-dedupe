@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""send_card 回归（离线，不发消息）：预览缺失时删掉重发，6s/12s 最多 3 次。
+"""send_card 回归（离线，不发消息）：Telegraph 标题链接 + 原文按钮，不传 link_preview_options。
 
-实测：sendMessage 首次几乎总是不带 web_page；不重发时 Telegram 不会事后补。
-所以首次缺失要删除重发，给 Telegram 时间抓预览；3 次都没有就保留最后消息。
+2026-12-21 实测：sendMessage 返回无 web_page 不代表没预览（6705 有预览但字段缺失），
+所以不再用 web_page 删消息重试；cnbeta 原链接本身不出预览，改由 Telegraph 镜像页
+作为标题链接，原文放进 inline 按钮。
 """
 
 from __future__ import annotations
@@ -37,15 +38,13 @@ def post():
     )
 
 
-def run_with(responses):
+def run_with(responses, link_url=None):
     calls = []
     sleeps = []
     it = iter(responses)
 
     def fake_api(token, method, payload, proxy):
         calls.append((method, payload))
-        if method == "deleteMessage":
-            return True, "", {}
         return next(it)
 
     old_api = notifier._api_call
@@ -53,7 +52,7 @@ def run_with(responses):
     notifier._api_call = fake_api
     notifier.time.sleep = lambda s: sleeps.append(s)
     try:
-        ok = notifier.send_card("token", "chat", post())
+        ok = notifier.send_card("token", "chat", post(), link_url=link_url)
     finally:
         notifier._api_call = old_api
         notifier.time.sleep = old_sleep
@@ -61,51 +60,39 @@ def run_with(responses):
 
 
 def main() -> None:
-    print("\n[1] 首次缺 web_page，6 秒后重发成功")
-    ok, calls, sleeps = run_with([
-        (True, "", {"message_id": 11}),
-        (True, "", {"message_id": 12, "web_page": {"url": "x"}}),
-    ])
+    print("\n[1] Telegraph link_url：标题链 Telegraph + 原文按钮，不传 link_preview_options")
+    tv = "https://telegra.ph/%E6%B5%8B%E8%AF%95-12-21"
+    ok, calls, sleeps = run_with([(True, "", {"message_id": 1})], link_url=tv)
     check("send_card 返回成功", ok is True)
-    check("send → delete → send",
-          [c[0] for c in calls] == ["sendMessage", "deleteMessage", "sendMessage"],
-          str([c[0] for c in calls]))
-    check("首次缺失等 6 秒", sleeps == [6], str(sleeps))
+    check("只发一次 sendMessage", [c[0] for c in calls] == ["sendMessage"], str([c[0] for c in calls]))
+    p = calls[0][1]
+    check("标题链接是 Telegraph", f'href="{tv}"' in p["text"], p["text"][:200])
+    check("没有传 link_preview_options", "link_preview_options" not in p)
+    check("原文按钮指向 cnbeta", p.get("reply_markup", {}).get("inline_keyboard", [[{}]])[0][0].get("url") == post().article_url)
 
-    print("\n[2] 连续 3 次都没有 web_page：6s、12s 后保留最后消息")
-    ok, calls, sleeps = run_with([
-        (True, "", {"message_id": 21}),
-        (True, "", {"message_id": 22}),
-        (True, "", {"message_id": 23}),
-    ])
-    check("仍返回成功（消息已保留）", ok is True)
-    check("共 3 次 sendMessage、前两次 delete",
-          [c[0] for c in calls] == ["sendMessage", "deleteMessage", "sendMessage",
-                                    "deleteMessage", "sendMessage"],
-          str([c[0] for c in calls]))
-    check("退避为 6s、12s", sleeps == [6, 12], str(sleeps))
-    check("最后一次不删除", calls[-1][0] == "sendMessage")
+    print("\n[2] 没有 link_url：退回原文链接，无按钮")
+    ok, calls, sleeps = run_with([(True, "", {"message_id": 2})])
+    check("返回成功", ok is True)
+    p = calls[0][1]
+    check("标题链接是原文", 'href="https://www.cnbeta.com.tw/articles/tech/1591668.htm"' in p["text"])
+    check("没有原文按钮", "reply_markup" not in p)
+    check("没有 link_preview_options", "link_preview_options" not in p)
 
-    print("\n[3] web_page 存在：正常发送一次")
-    ok, calls, sleeps = run_with([
-        (True, "", {"message_id": 31, "web_page": {"url": "x"}}),
-    ])
-    check("有预览时返回成功", ok is True)
-    check("有预览时只发一次、不 sleep",
-          [c[0] for c in calls] == ["sendMessage"] and sleeps == [])
+    print("\n[3] 无 web_page 也直接成功，不删消息、不重试")
+    ok, calls, sleeps = run_with([(True, "", {"message_id": 3})], link_url=tv)
+    check("单次发送即成功", ok is True and len(calls) == 1 and sleeps == [])
+    check("不调用 deleteMessage", all(c[0] != "deleteMessage" for c in calls))
 
     print("\n[4] 429 仍按 retry_after 重试")
     ok, calls, sleeps = run_with([
         (False, "HTTP 429: Too Many Requests: retry after 2", {}),
-        (True, "", {"message_id": 41, "web_page": {"url": "x"}}),
+        (True, "", {"message_id": 4}),
     ])
     check("429 后重试成功", ok is True)
     check("按 retry_after 等 2 秒", sleeps == [2], str(sleeps))
-    check("共两次 sendMessage，没有删除",
-          [c[0] for c in calls] == ["sendMessage", "sendMessage"],
-          str([c[0] for c in calls]))
+    check("共两次 sendMessage", [c[0] for c in calls] == ["sendMessage", "sendMessage"])
 
-    print("\n[5] 普通失败不再重试")
+    print("\n[5] 普通失败不重试")
     ok, calls, sleeps = run_with([(False, "HTTP 400: Bad Request", {})])
     check("返回失败", ok is False)
     check("只调用一次 sendMessage", [c[0] for c in calls] == ["sendMessage"] and sleeps == [])
