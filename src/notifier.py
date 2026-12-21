@@ -125,6 +125,13 @@ def _explain(err: str, token: str) -> None:
         print("    → 触发限流，本轮剩余的下一轮再发")
 
 
+# 2026-12-20 实测：首次 sendMessage 几乎总是不带 web_page；不重发的话 Telegram
+# 也不会事后补上。删除后在 6 秒重发只有部分成功（16:25 5 条全 miss，16:35 3 条
+# 仅第 1 条成功，18:25 空档后 2 条全成功）。改成最多 3 次、退避 6s/12s，并把
+# 每次是否拿到 web_page 打日志，便于观察。
+PREVIEW_RETRY_DELAYS = (6, 12)
+
+
 def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
               proxy: str | None = None, large_media: bool = True,
               silent: bool = True) -> bool:
@@ -134,10 +141,10 @@ def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
     （大图 + 标题 + 描述），效果与原频道一致。这条路径不需要下载/上传图片，
     比原来的 sendPhoto 更快，也不受图床变化影响。
 
-    注意（2026-12-20 修正）：sendMessage 的 result 没带 web_page 是常态（预览可能
-    异步补上；11 月历史日志里首次发送也几乎都没带）。不要再据此删消息重发——删除会
-    打断预览生成，之前固定等 6 秒重发，只有部分 URL 来得及补好预览。
-    现在保留第一次消息，缺 web_page 只记日志；遇 429 仍按 retry_after 退避。
+    注意（2026-12-20 修正）：sendMessage 的 result 没带 web_page 是常态；
+    不删重发时 Telegram 也不会事后补预览。现在首次缺 web_page 就删除，
+    按 6s、12s 退避重发，最多 3 次；拿到 web_page 后立即保留。3 次后仍无
+    则保留最后一条消息（不丢新闻），并明确写日志。遇 429 仍按 retry_after。
     """
     text = build_card(post, channels)
     if len(text) > MAX_TEXT:
@@ -155,20 +162,28 @@ def send_card(token: str, chat_id: str, post, channels: list[str] | None = None,
     else:
         payload["link_preview_options"] = {"is_disabled": True}
 
+    attempts = 1 + len(PREVIEW_RETRY_DELAYS)
     last_err = ""
-    for attempt in range(2):
+    for attempt in range(attempts):
         ok, err, res = _api_call(token, "sendMessage", payload, proxy)
         if ok:
-            # 首次发送经常不带 web_page（Telegram 预览异步/限流）；
-            # 保留消息等 Telegram 自己补，千万不要删掉重发。
-            if url and not res.get("web_page"):
-                print(f"    本次 sendMessage 未带 web_page，保留消息（预览可能稍后补上）：{post.title[:30]}")
+            if not url or res.get("web_page"):
+                if url and attempt:
+                    print(f"    重发后已带上预览：{post.title[:30]}")
+                return True
+            if attempt < attempts - 1 and res.get("message_id"):
+                print(f"    未挂上预览，删除后重发（{attempt + 1}/{attempts}）：{post.title[:30]}")
+                _api_call(token, "deleteMessage",
+                          {"chat_id": chat_id, "message_id": res["message_id"]}, proxy)
+                time.sleep(PREVIEW_RETRY_DELAYS[attempt])
+                continue
+            print(f"    重试后仍未带 web_page，保留消息：{post.title[:30]}")
             return True
         last_err = err
         print(f"    sendMessage 失败：{err}")
 
         wait = _retry_after(err)
-        if attempt == 0 and wait:
+        if attempt < attempts - 1 and wait:
             print(f"    触发限流，等待 {wait}s 后重试")
             time.sleep(wait)
             continue

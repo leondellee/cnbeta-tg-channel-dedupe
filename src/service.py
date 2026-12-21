@@ -2,8 +2,8 @@
 """cnBeta 多频道去重聚合 · 主服务
 
 流程：
-    抓 5 个频道预览页 → 解析 → 按原文地址归组（同轮去重）
-    → 与历史状态比对（跨轮去重）→ 按时间正序推完整卡片到私聊
+    抓 cnBeta 官网 RSS → 解析 → 按原文地址归组（同轮去重）
+    → 与历史状态比对（跨轮去重）→ 按时间正序、每次少量推卡片到私聊
 
 设计要点：
 - 纯标准库，零第三方依赖，云端无需 pip install。
@@ -18,7 +18,6 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,9 +65,8 @@ def load_config() -> dict:
     cfg.setdefault("proxy", os.environ.get("TG_PROXY", ""))
     cfg.setdefault("source", "rss")
     cfg.setdefault("pages", 1)
-    cfg.setdefault("max_push_per_run", 60)
+    cfg.setdefault("max_push_per_run", 2)  # 小步发，避免突发大批量触发 Telegram 预览限流
     cfg.setdefault("max_age_hours", 36)
-    cfg.setdefault("batch_header", True)
     cfg.setdefault("preview_large_media", True)
     cfg.setdefault("silent", True)
     cfg.setdefault("dry_run", False)
@@ -195,22 +193,12 @@ def collect(config: dict) -> tuple[list[Post], list[str]]:
     return collect_rss(config)
 
 
-def slot_label() -> str:
-    """按北京时间判断当前属于哪一场（用于批次抬头）。"""
-    h = datetime.now(timezone(timedelta(hours=8))).hour
-    if h < 12:
-        return "上午场"
-    if h < 18:
-        return "下午场"
-    return "晚上场"
-
-
 def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
     token = config.get("bot_token", "")
     chat_id = str(config.get("chat_id", ""))
     proxy = config.get("proxy") or None
     dry = bool(config.get("dry_run"))
-    cap = int(config.get("max_push_per_run", 25))
+    cap = int(config.get("max_push_per_run", 2))
     large_media = bool(config.get("preview_large_media", True))
     silent = bool(config.get("silent", True))
     source = str(config.get("source", "rss")).lower()
@@ -306,12 +294,6 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
             print(f"[dry_run] 另有 {max(0, len(fresh) - 1)} 篇待发")
     else:
         batch = fresh[:cap]
-        # 三场制下一批可能十几二十条，加个抬头便于在对话里区分批次
-        if len(batch) >= 6 and config.get("batch_header", True):
-            head = (f"<b>{slot_label()} · {len(batch)} 条</b>\n"
-                    f"{datetime.now(timezone(timedelta(hours=8))):%m-%d %H:%M}")
-            send_message(token, chat_id, head, proxy=proxy, silent=silent)
-
         for g in batch:
             attempted += 1
             ok = send_card(token, chat_id, g.primary, proxy=proxy,

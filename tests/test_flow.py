@@ -4,7 +4,7 @@
 用 fixtures 里的真实页面，把抓取和发送替换成假函数，验证：
 - 冷启动只建基线不推送
 - 增量轮按时间正序、只发新文章
-- 批次抬头在 ≥6 条时出现、文案正确
+- 不再发送批次抬头（2026-12-21 删除）
 - 单轮上限生效、超出部分留到下一轮
 - 全部发送失败会抛错（让 Actions 变红）
 
@@ -55,7 +55,7 @@ GROUPS = group_posts(POSTS)
 
 def base_cfg(**over):
     cfg = {"bot_token": "x", "chat_id": "1", "proxy": "", "dry_run": False,
-           "max_push_per_run": 60, "max_age_hours": 36, "batch_header": True,
+           "max_push_per_run": 60, "max_age_hours": 36,
            "preview_large_media": True, "silent": True, "pages": 1}
     cfg.update(over)
     return cfg
@@ -109,7 +109,7 @@ def main() -> None:
           str(old_state.get("source")))
     check("切换提示仍发送", len(msgs_sw) == 1 and "已启动" in msgs_sw[0])
 
-    print("\n[2] 增量：单轮上限与抬头")
+    print("\n[2] 增量：单轮上限，无批次抬头")
     groups = sorted(GROUPS, key=lambda g: g.first_ts)
     # 抹掉最新 10 篇的记账，制造 10 条新文章
     state2 = {"version": 2, "initialized": True, "source": "rss",
@@ -118,9 +118,7 @@ def main() -> None:
         state2["seen"].pop(g.key, None)
     res, cards, msgs = run_with(state2, base_cfg(max_push_per_run=6))
     check("本轮只发 6 条（上限）", res["pushed"] == 6, str(res["pushed"]))
-    check("抬头出现且写 6 条",
-          len(msgs) == 1 and "6 条" in msgs[0], str(msgs))
-    check("抬头是场次文案", any(k in (msgs[0] if msgs else "") for k in ("上午场", "下午场", "晚上场")))
+    check("不再发送任何批次抬头", msgs == [], str(msgs))
     check("卡片按时序（最早先发）",
           cards and cards[0][0] == groups[-10].primary.title, cards[0][0][:20] if cards else "")
 
@@ -132,13 +130,13 @@ def main() -> None:
           len({c[0] for c in cards + cards2}) == 10,
           str(len({c[0] for c in cards + cards2})))
 
-    print("\n[4] 不足 6 条不加抬头")
+    print("\n[4] 单条新文章：只发卡片，无抬头")
     state4 = {"version": 2, "initialized": True, "source": "rss",
               "seen": {k: v for k, v in state3["seen"].items()}}
     for g in groups[-1:]:
         state4["seen"].pop(g.key, None)
     res3, cards3, msgs3 = run_with(state4, base_cfg())
-    check("3 条以下无抬头", res3["pushed"] == 1 and not msgs3, str(msgs3))
+    check("1 条只发一张卡片，无抬头", res3["pushed"] == 1 and not msgs3, str(msgs3))
 
     print("\n[5] 卡片不再显示分类行")
     from notifier import build_card

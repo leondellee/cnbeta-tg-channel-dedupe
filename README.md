@@ -93,8 +93,9 @@ Actions 里的 `schedule` 保留每天三场作为兜底：Worker 万一挂了�
 额度耗尽且 spending limit 为 $0（默认）时，工作流是**直接不跑**，不是变慢。
 所以如果哪天要把仓库转 Private，必须先把 Worker 的 cron 降到 `*/30`。
 
-> 单批条数通常 1～3 条（5 分钟一次），批次抬头自然不会出现（阈值 6 条）。
-> `max_push_per_run: 60`、`max_age_hours: 36` 保持不变，只在长时间停机后才有意义。
+> 单批条数通常 1～3 条（5 分钟一次）。2026-12-21 起 `max_push_per_run` 默认 **2**：
+> cnBeta 会在几分钟内连续发十几篇（如 07:32–07:37 发 13 篇），小步发可分摊到后续轮次、减少 Telegram 预览限流。
+> `max_age_hours: 36` 不变。批次抬头（“上午场 · N 条”）已在 2026-12-21 删除。
 
 ### 部署 Worker
 
@@ -192,10 +193,10 @@ python tools/deploy.py https://github.com/<用户名>/cnbeta-dedupe.git
 # 回归测试（解析 / RSS / 归一化 / 归组 / 跨轮去重，39 项）
 python tests/test_dedupe.py
 
-# notifier 回归（web_page 缺失不删消息，11 项，离线）
+# notifier 回归（预览重试/上限，14 项，离线）
 python tests/test_notifier.py
 
-# 主流程回归（冷启动 / 切换数据源基线 / 批次 / 上限 / 全失败报错，16 项，离线跑）
+# 主流程回归（冷启动 / 切换数据源基线 / 批次 / 上限 / 全失败报错，15 项，离线跑）
 # 注意：fixtures 超过 36h 时默认会触发过期保护，需用 RUNBOOK 的冻结时钟方式
 python tests/test_flow.py
 
@@ -228,9 +229,8 @@ python src/service.py --check
 | `proxy` | — | 本地代理，云端留空 |
 | `source` | `rss` | `rss`=官网 RSS（默认）；`channels`=历史 Telegram 频道模式（链接已坏，仅回退/对照） |
 | `pages` | 1 | 仅 `source=channels` 时每频道抓几页 |
-| `max_push_per_run` | 60 | 单轮最多推几条，超出留下轮 |
+| `max_push_per_run` | 2 | 单轮最多推几条，超出留下轮（小步发，减少 Telegram 预览限流） |
 | `max_age_hours` | 36 | 超过这个时长的旧闻只记账不推送（防停机后刷旧闻） |
-| `batch_header` | true | 满 6 条时先发一条「上午场 · N 条」的抬头 |
 | `preview_large_media` | true | 链接预览用大图（false 则用右侧小图） |
 | `silent` | true | 静音推送（不弹通知） |
 | `dry_run` | false | 只判定不发送 |
@@ -253,8 +253,8 @@ cnbeta-dedupe/
 │   └── deploy.py     一键推 GitHub
 ├── tests/
 │   ├── test_dedupe.py      39 项回归（解析/RSS/去重）
-│   ├── test_notifier.py    11 项回归（send_card 预览/重试）
-│   ├── test_flow.py        16 项回归（主流程，离线；时间敏感）
+│   ├── test_notifier.py    14 项回归（send_card 预览/重试）
+│   ├── test_flow.py        15 项回归（主流程，离线；时间敏感）
 │   └── fixtures/           RSS 样本 + 5 个历史频道页快照
 ├── .github/workflows/aggregate.yml
 ├── cloudflare-cron/
@@ -286,13 +286,16 @@ cnbeta-dedupe/
 先用 `python tools/diagnose_preview.py` 逐篇查：状态码、是否重定向、
 `og:title` / `og:description` / `og:image` 是否齐全（用 `TelegramBot (like TwitterBot)` UA）。
 
-实测 7 篇全部齐全、全部 200，所以通常不是页面问题，而是 **Telegram 抓取预览异步/被节流**：
-2026-12-20 的日志里，几乎每次第一次 `sendMessage` 返回的 `result` 都没有 `web_page`；短时间连发多条链接时，Telegram 不会逐条抓。
+实测 OG 齐全/200，所以通常不是页面问题，而是 **Telegram 抓预览极不稳定**：
+- 第一次 `sendMessage` 几乎总是不带 `web_page`；
+- 不删重发时，Telegram **不会**事后补预览：2026-12-20 夜里的 29 篇全部缺 `web_page`，用户也确认大多无预览；
+- 删掉重发，6 秒后只有一部分成功：16:25 5 条全 miss、16:30 3 条全 miss、16:35 3 条仅第 1 条成功、18:25 空档 1h45 后 2 条都成功 → 与短时间发送量有关。
 
-**旧逻辑的坑（2026-12-20 已修）**：以前缺 `web_page` 就立刻 `deleteMessage`、等 6 秒重发，但重发后不再检查。
-结果 16:35 的 3 条里只有第 1 条“刘思慕”成功补到预览（有即时预览），后两条没有；18:25 空档 1h45 后 2 条又都成功。
-现在**不再因为 `web_page` 缺失删消息/重发**：保留第一次消息，让 Telegram 自己异步补预览，只写一行日志。
-遇到 429 仍按 `retry_after` 退避。若原文页本身缺 `og:image`（cnbeta 偶尔会有），则是另一回事。
+**2026-12-21 当前处理**：
+1. 单轮上限 60 → **2**，并删掉批次抬头——cnBeta 07:32–07:37 连发 13 篇，这样会分摊到后续轮次；
+2. `send_card`：首次缺 `web_page` → `deleteMessage` → 等 6s 重发；再缺 → 等 12s 第 3 次；
+   3 次都没有就保留最后消息并写日志。日志能看“重发后已带上预览”或“重试后仍未带 web_page，保留消息”。
+   遇 429 仍按 `retry_after` 退避。若原文页本身缺 `og:image`（cnbeta 偶尔会有），则是另一回事。
 
 > 注：2026-12-20 起 cnbeta 的 `/articles/soft/xxx.htm` 直接返回 404（不再 301 到正确栏目），
 > 所以必须使用 RSS 的 `<link>`；去重仍按文章数字 ID 兜底，历史 state 里的旧 `/soft/` 键不会导致重发。
