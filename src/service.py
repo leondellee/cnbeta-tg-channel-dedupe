@@ -65,7 +65,7 @@ def load_config() -> dict:
     cfg.setdefault("proxy", os.environ.get("TG_PROXY", ""))
     cfg.setdefault("source", "rss")
     cfg.setdefault("pages", 1)
-    cfg.setdefault("max_push_per_run", 2)  # 小步发，避免突发大批量触发 Telegram 预览限流
+    cfg.setdefault("max_push_per_run", 1)  # 每轮最多 1 条（约 5 分钟一条），避开预览限流
     cfg.setdefault("max_age_hours", 36)
     cfg.setdefault("preview_large_media", True)
     cfg.setdefault("silent", True)
@@ -198,7 +198,7 @@ def run_once(config: dict, state: dict, verbose: bool = True) -> dict:
     chat_id = str(config.get("chat_id", ""))
     proxy = config.get("proxy") or None
     dry = bool(config.get("dry_run"))
-    cap = int(config.get("max_push_per_run", 2))
+    cap = int(config.get("max_push_per_run", 1))
     large_media = bool(config.get("preview_large_media", True))
     silent = bool(config.get("silent", True))
     source = str(config.get("source", "rss")).lower()

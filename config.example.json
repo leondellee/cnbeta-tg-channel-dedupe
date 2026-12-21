@@ -4,7 +4,7 @@
   "proxy": "http://127.0.0.1:7890",
   "source": "rss",
   "pages": 1,
-  "max_push_per_run": 2,
+  "max_push_per_run": 1,
   "max_age_hours": 36,
   "silent": true,
   "dry_run": false,
