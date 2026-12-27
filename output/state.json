@@ -2,18 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/tech/1591682.htm": [
-   1797768632,
-   "41e242cdca"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1591684.htm": [
-   1797768636,
-   "b483d4700c"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1591686.htm": [
-   1797768640,
-   "bb13a3d664"
-  ],
   "u:cnbeta.com.tw/articles/tech/1591688.htm": [
    1797773724,
    "85fd7439f2"
@@ -2251,6 +2239,6 @@
    "ff710f11f1"
   ]
  },
- "updated": "2026-12-27T12:10:24+00:00",
+ "updated": "2026-12-27T12:15:24+00:00",
  "source": "rss"
 }
