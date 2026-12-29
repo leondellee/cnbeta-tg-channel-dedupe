@@ -86,6 +86,22 @@ def main() -> None:
     check("共尝试 3 次", len(calls) == 3, str(len(calls)))
     check("退避 3s、6s", sleeps == [3, 6], str(sleeps))
 
+    print("\n[5] 建页后 GET 预热页面")
+    warmed = []
+    orig = (telegraph._article_html, telegraph._account, telegraph._api,
+            telegraph._warm_page)
+    telegraph._article_html = lambda url, proxy: HTML
+    telegraph._account = lambda proxy: "token"
+    telegraph._api = lambda method, data, proxy: {"url": "https://telegra.ph/abc"}
+    telegraph._warm_page = lambda url, proxy: warmed.append(url) or True
+    try:
+        got2 = telegraph._make_mirror_once(make_post(), None)
+    finally:
+        (telegraph._article_html, telegraph._account, telegraph._api,
+         telegraph._warm_page) = orig
+    check("返回编码后的 URL", got2 == "https://telegra.ph/abc")
+    check("预热调用了一次", len(warmed) == 1, str(warmed))
+
     print(f"\n{'=' * 46}\n通过 {passed} 项，失败 {failed} 项\n")
     sys.exit(1 if failed else 0)
 

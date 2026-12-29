@@ -193,6 +193,23 @@ def _article_html(url: str, proxy: str | None) -> str:
         return r.read().decode("utf-8", "ignore")
 
 
+def _warm_page(url: str, proxy: str | None) -> bool:
+    """建页后立即 GET 一次，预热 Telegraph/Telegram 的 Instant View 缓存。
+
+    2026-12-29 排查：新 Telegraph 页创建后直接发消息，多数没有预览；而我们手动
+    GET 过的 6707 页面当时能显示预览。已知问题里也提到 Instant View 需要页面先被
+    加载一次。失败只写日志，不影响已经存在的页面。
+    """
+    try:
+        with _opener(proxy).open(
+                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
+            r.read()
+        return True
+    except Exception as e:
+        print(f"    Telegraph 预热失败（忽略）：{type(e).__name__} {str(e)[:120]}")
+        return False
+
+
 def _make_mirror_once(post, proxy: str | None) -> str:
     """抓原文 → 建 Telegraph 页 → 返回百分号编码后的页面 URL。"""
     try:
@@ -214,7 +231,9 @@ def _make_mirror_once(post, proxy: str | None) -> str:
     if not url:
         raise RuntimeError("Telegraph createPage 未返回 url")
     # 6705/6707 实测：%E 编码后的路径在 Telegram 里能出自动预览
-    return urllib.parse.quote(url, safe=":/")
+    out = urllib.parse.quote(url, safe=":/")
+    _warm_page(out, proxy)
+    return out
 
 
 def make_mirror(post, proxy: str | None = None) -> str:
