@@ -2,26 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/tech/1592012.htm": [
-   1797927928,
-   "448c9c272c"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1592014.htm": [
-   1797928227,
-   "01f436fd06"
-  ],
-  "u:cnbeta.com.tw/articles/science/1592016.htm": [
-   1797928526,
-   "2009606515"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1592018.htm": [
-   1797928840,
-   "58551a7f8b"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1592020.htm": [
-   1797929126,
-   "2376982171"
-  ],
   "u:cnbeta.com.tw/articles/game/1592022.htm": [
    1797929426,
    "c3aff0d6c4"
@@ -2171,6 +2151,6 @@
    "7ee08bab45"
   ]
  },
- "updated": "2026-12-29T08:20:55+00:00",
+ "updated": "2026-12-29T08:48:25+00:00",
  "source": "rss"
 }
