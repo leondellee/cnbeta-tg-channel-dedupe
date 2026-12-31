@@ -2,10 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/tech/1592502.htm": [
-   1798129225,
-   "037500e4db"
-  ],
   "u:cnbeta.com.tw/articles/science/1592504.htm": [
    1798129529,
    "1b1039f576"
@@ -2179,6 +2175,6 @@
    "b84fcfdbae"
   ]
  },
- "updated": "2026-12-31T16:20:19+00:00",
+ "updated": "2026-12-31T16:25:19+00:00",
  "source": "rss"
 }
