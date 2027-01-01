@@ -2,14 +2,6 @@
  "version": 2,
  "initialized": true,
  "seen": {
-  "u:cnbeta.com.tw/articles/tech/1592612.htm": [
-   1798191325,
-   "62a38fafeb"
-  ],
-  "u:cnbeta.com.tw/articles/tech/1592614.htm": [
-   1798191623,
-   "7ea157fc6d"
-  ],
   "u:cnbeta.com.tw/articles/tech/1592616.htm": [
    1798191924,
    "574a2f3984"
@@ -2133,8 +2125,12 @@
   "u:cnbeta.com.tw/articles/movie/1593680.htm": [
    1798796121,
    "59961e419f"
+  ],
+  "u:cnbeta.com.tw/articles/game/1593682.htm": [
+   1798796422,
+   "d89e44203e"
   ]
  },
- "updated": "2027-01-01T09:35:24+00:00",
+ "updated": "2027-01-01T09:40:25+00:00",
  "source": "rss"
 }
